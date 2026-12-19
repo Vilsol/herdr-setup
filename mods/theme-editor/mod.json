@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Theme colors",
+  "overlay": { "kind": "window", "width": 760, "height": 580 },
+  "palette": [
+    { "title": "Theme colors", "command": "mod.open", "args": { "name": "theme-editor" }, "words": "appearance color picker palette theme" }
+  ]
+}
