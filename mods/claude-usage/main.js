@@ -121,7 +121,6 @@ export default class ClaudeUsage extends View {
     this.auth = "";
     this.readAt = 0;
     this.cachedAt = 0;
-    this.lastCachedAt = 0;
     this.lastCollectAt = 0;
     this.loaded = false;
     this.error = null;
@@ -142,19 +141,16 @@ export default class ClaudeUsage extends View {
 
   applyCache(raw) {
     const data = raw?.data || {};
-    const entries = [
+    const cachedAt = Number(raw?.cached_at) || 0;
+    if ((Number(raw?.retry_at) || 0) * 1000 > Date.now()) this.auth = "rate_limited";
+    else if (cachedAt > this.cachedAt) this.auth = "ok";
+    // The file can lag behind a refresh when the backend couldn't update it.
+    if (cachedAt < this.cachedAt) return;
+    this.entries = [
       entryFromCache("5h", "Claude 5h", data.five_hour, FIVE_HOUR_MS),
       entryFromCache("week", "Claude weekly", data.seven_day, SEVEN_DAY_MS),
     ].filter(Boolean);
-    this.entries = entries;
-    this.cachedAt = Number(raw?.cached_at) || 0;
-    const retryAt = (Number(raw?.retry_at) || 0) * 1000;
-    if (this.cachedAt > this.lastCachedAt) {
-      this.lastCachedAt = this.cachedAt;
-      this.auth = retryAt > Date.now() ? "rate_limited" : "ok";
-    } else if (retryAt > Date.now()) {
-      this.auth = "rate_limited";
-    }
+    this.cachedAt = cachedAt;
     this.readAt = this.cachedAt ? this.cachedAt * 1000 : Date.now();
     this.error = null;
   }
@@ -176,6 +172,11 @@ export default class ClaudeUsage extends View {
       const index = line.indexOf("=");
       if (index > 0) kv[line.slice(0, index)] = line.slice(index + 1);
     }
+    this.auth = kv.AUTH_STATE || "";
+    this.error = null;
+    const fresh = !this.auth || this.auth === "ok";
+    // Any other state repeats the last known values, which the cache file already gave us.
+    if (!fresh && this.entries.length) return;
     const entries = [];
     if (kv.FIVE_HOUR_UTIL !== undefined && kv.FIVE_HOUR_UTIL !== "")
       entries.push({ key: "5h", label: "Claude 5h", pct: Number(kv.FIVE_HOUR_UTIL) || 0,
@@ -184,11 +185,9 @@ export default class ClaudeUsage extends View {
       entries.push({ key: "week", label: "Claude weekly", pct: Number(kv.SEVEN_DAY_UTIL) || 0,
         reset: kv.SEVEN_DAY_RESET || "", windowMs: SEVEN_DAY_MS });
     this.entries = entries;
-    this.auth = kv.AUTH_STATE || "";
+    if (!fresh) return;
     this.readAt = Date.now();
     this.cachedAt = Math.floor(this.readAt / 1000);
-    this.lastCachedAt = this.cachedAt;
-    this.error = null;
   }
 
   poll(cx, manual = false) {
