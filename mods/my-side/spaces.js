@@ -3,9 +3,11 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, terminals, nextCommand } from "herdr";
+import { activeSubagents, terminalSpace } from "./subagents.js";
+import { CACHE_LABEL, cacheExpiries, cacheTone, contextPercents, contextSignature, contextTone, formatCacheTtl, isClaudeAgent } from "./cache.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -50,6 +52,14 @@ const FALLBACK = 60000;
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
 const AT_ONCE = 6;
+const CELEBRATE_MS = 1400;
+const CELEBRATE_SPARKS = [
+  { right: 4, top: 0, size: 12, color: "ansi3", glyphs: ["✦", "✧", "·", "✧"], ms: 150 },
+  { right: 20, top: 13, size: 10, color: "ansi2", glyphs: ["✧", "·", "✦", "✧"], ms: 180 },
+  { right: 36, top: -2, size: 11, color: "accent", glyphs: ["·", "✦", "✧", "·"], ms: 140 },
+  { right: 52, top: 19, size: 10, color: "ansi5", glyphs: ["✧", "✦", "·", "✦"], ms: 210 },
+  { right: 68, top: 5, size: 11, color: "ansi4", glyphs: ["✦", "✧", "✦", "·"], ms: 170 },
+];
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
 async function both(a, b) {
@@ -89,6 +99,38 @@ const colorFill = (t, color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.t
 // selector, modifier or joiner can signal that we matched only part of a glyph.
 const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
 
+function agentIcon(program, size, t) {
+  if (!program?.icon) return null;
+  return program.tint
+    ? svg(program.icon).size(size).flex_none().text_color(t.foreground)
+    : image(program.icon).size(size).flex_none();
+}
+
+// The most common agent program among the live agents currently in each space.
+function topAgents() {
+  const stats = new Map();
+  for (const a of agents()) {
+    const program = a.program;
+    if (!program?.icon) continue;
+    const key = program.key ?? program.name ?? a.app ?? "agent";
+    let programs = stats.get(a.space);
+    if (!programs) stats.set(a.space, programs = new Map());
+    let entry = programs.get(key);
+    if (!entry) programs.set(key, entry = { count: 0, seq: -Infinity, program });
+    entry.count += 1;
+    entry.seq = Math.max(entry.seq, a.seq ?? 0);
+  }
+  const top = new Map();
+  for (const [space, programs] of stats) {
+    let best = null;
+    for (const entry of programs.values()) {
+      if (!best || entry.count > best.count || (entry.count === best.count && entry.seq > best.seq)) best = entry;
+    }
+    if (best) top.set(space, best.program);
+  }
+  return top;
+}
+
 // A space speaks up only when something in it needs you.
 function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
@@ -102,27 +144,68 @@ function tone(t, status) {
 // top-level agents only, not sub-agent helpers.
 function agentCounts() {
   const counts = new Map();
+  const agentsByAddress = new Map();
+  const bucket = (space) => {
+    let c = counts.get(space);
+    if (!c) counts.set(space, c = { blocked: 0, working: 0, done: 0, idle: 0, subagents: 0, agents: 0, cache: null, cacheExpired: 0, context: null });
+    return c;
+  };
+  const all = terminals();
+  const expiries = cacheExpiries(all);
+  const contexts = contextPercents(all);
+  const now = Date.now();
   for (const a of agents()) {
-    let c = counts.get(a.space);
-    if (!c) counts.set(a.space, c = { blocked: 0, working: 0, done: 0, idle: 0 });
+    agentsByAddress.set(a.address, a);
+    const c = bucket(a.space);
+    c.agents += 1;
     if (c[a.status] !== undefined) c[a.status] += 1;
+    if (isClaudeAgent(a)) {
+      const expires = expiries.get(a.address);
+      if (expires !== undefined) {
+        if (expires * 1000 > now) {
+          if (c.cache === null || expires < c.cache) c.cache = expires;
+        } else c.cacheExpired += 1;
+      }
+    }
+    const context = contexts.get(a.address);
+    if (context !== undefined && (c.context === null || context > c.context)) c.context = context;
+  }
+  const data = activeSubagents();
+  for (const [address, count] of data.counts) {
+    const space = terminalSpace(data.byAddress.get(address), data, agentsByAddress);
+    if (space) bucket(space).subagents += count;
   }
   return counts;
 }
 
-function countChips(c, t) {
+function countChips(c, t, agent = null) {
   if (!c) return null;
   const chips = [];
   if (c.blocked > 0) chips.push([`needs you ${c.blocked}`, t.blocked]);
   if (c.working > 0) chips.push([`${c.working} working`, t.working]);
+  if (c.subagents > 0) chips.push([`${c.subagents} sub${c.subagents === 1 ? "" : "s"}`, t.working]);
   if (c.done > 0) chips.push([`${c.done} done`, t.done]);
   if (c.idle > 0) chips.push([`${c.idle} idle`, t.idle ?? t.dim]);
-  if (!chips.length) return null;
-  return h_flex().gap(4).items_center().text_size(11.5)
-    .children(chips.flatMap(([text, color], i) => [
-      ...(i ? [div().text_color(t.dim).child("·")] : []),
-      div().flex_none().text_color(color).child(text),
-    ]));
+  const allExpired = c.cache === null && c.cacheExpired > 0 && c.cacheExpired === c.agents;
+  const cache = c.cache !== null ? formatCacheTtl(c.cache) : allExpired ? "expired" : null;
+  const cacheColor = c.cache !== null ? cacheTone(c.cache, t) : t.blocked;
+  const context = c.context !== null ? `${Math.round(c.context)}%` : null;
+  const icon = agent ? div().flex_none().tooltip(`${agent.name ?? agent.key ?? "Agent"} · most used in this space`)
+    .child(agentIcon(agent, 13, t)) : null;
+  if (!chips.length && !cache && !context && !icon) return null;
+  const separators = chips.flatMap(([text, color], i) => [
+    ...(i ? [div().text_color(t.dim).child("·")] : []),
+    div().flex_none().text_color(color).child(text),
+  ]);
+  return h_flex().w_full().min_w(0).gap(5).items_center().text_size(11.5)
+    .when(Boolean(icon), el => el.child(icon))
+    .when(chips.length > 0, el => el.child(h_flex().flex_1().min_w(0).overflow_hidden().gap(4).items_center().children(separators)))
+    .when(chips.length === 0, el => el.child(div().flex_1()))
+    .when(Boolean(cache || context), el => el.child(h_flex().flex_none().gap(4).items_center()
+      .when(Boolean(cache), row => row.child(div().text_color(cacheColor).child(cache)))
+      .when(Boolean(cache && context), row => row.child(div().text_color(t.dim).child("·")))
+      .when(Boolean(context), row => row.child(div().text_color(contextTone(c.context, t))
+        .tooltip(`max context window ${Math.round(c.context)}% used in this space`).child(context)))));
 }
 
 export async function coreMachines() {
@@ -150,6 +233,9 @@ export class SpaceList {
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
     this.machinesLoaded = false;
+    this.agentStatuses = null;
+    this.celebrations = new Map();
+    this.celebrateSeq = 0;
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
@@ -158,9 +244,24 @@ export class SpaceList {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     if (checking()) return;
     this.refreshMachines(cx);
+    this.contextSig = contextSignature();
+    cx.timer.every(2000, cx => {
+      if (!window()?.visible) return;
+      const sig = contextSignature();
+      if (sig !== this.contextSig) { this.contextSig = sig; cx.notify(); }
+    });
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
+    cx.timer.every(30000, cx => {
+      if (window()?.visible && terminals().some(t => t.labels?.[CACHE_LABEL])) cx.notify();
+    });
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, cx => { if (window()?.visible) this.checkNew(cx); });
+    cx.spawn(async cx => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "celebrate" || command === "my-side.celebrate") this.celebrateActive(cx);
+      }
+    });
   }
 
   save(key, value) {
@@ -168,12 +269,45 @@ export class SpaceList {
   }
 
   checkNew(cx) {
+    this.trackAgents(cx);
     const now = Date.now();
     const sp = spaces(), ms = machines();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes(), ms);
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now, ms)) cx.notify();
+  }
+
+  trackAgents(cx) {
+    const list = agents();
+    const next = new Map();
+    const now = Date.now();
+    for (const a of list) {
+      next.set(a.address, a.status);
+      if (!this.agentStatuses) continue;
+      if (this.agentStatuses.get(a.address) !== "working") continue;
+      if (a.status !== "idle" && a.status !== "done") continue;
+      if (typeof a.since === "number" && now - a.since > 4000) continue;
+      this.celebrate(a.space, cx);
+    }
+    this.agentStatuses = next;
+  }
+
+  celebrate(spaceId, cx) {
+    if (!spaceId) return;
+    const seq = ++this.celebrateSeq;
+    this.celebrations.set(spaceId, { seq });
+    cx.timer.after(CELEBRATE_MS, cx => {
+      if (this.celebrations.get(spaceId)?.seq !== seq) return;
+      this.celebrations.delete(spaceId);
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  celebrateActive(cx) {
+    const active = spaces().find(s => s.active)?.id ?? spaces()[0]?.id;
+    if (active) this.celebrate(active, cx);
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -439,9 +573,11 @@ export class SpaceList {
     const rows = this.ordered(sp, ms);
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const counts = agentCounts();
+    const icons = topAgents();
     const draw = r => {
       const fill = markFill(t, colors[r.w.id]);
-      return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp, counts.get(r.w.id));
+      const icon = icons.get(r.w.id) ?? null;
+      return collapsed ? this.compact(r, t, fill, icon, counts.get(r.w.id)) : this.row(r, t, fill, fromIndex, sp, counts.get(r.w.id), icon);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -551,11 +687,13 @@ export class SpaceList {
       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t, fill, fromIndex, sp, c) {
+  row({ w, i, g, tree }, t, fill, fromIndex, sp, c, agent) {
     const on = w.active;
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
-    const chips = countChips(c, t);
+    const chips = countChips(c, t, agent);
+    const party = this.celebrations?.has(w.id);
+    const glow = t.done ?? t.accent;
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -571,6 +709,10 @@ export class SpaceList {
         div().absolute().left(0).right(0).h(2).bg(t.accent)
           .when(fromIndex < i, line => line.bottom(0))
           .when(fromIndex > i, line => line.top(0)),
+      ))
+      .when(Boolean(party), (el) => el.child(
+        div().absolute().inset(0).rounded(7).border(1).border_color(glow).bg(glow + "18")
+          .loop("opacity", { from: 0.2, to: 0.75, period: 280 }),
       ))
       .on_mouse_down("left", () => {
         this.pressed = w.id;
@@ -609,12 +751,18 @@ export class SpaceList {
             .child(h_flex().gap(9).items_center()
               .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
               .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()))
-            .when(Boolean(chips), el => el.child(h_flex().min_w(0).overflow_hidden().child(chips)))),
-      );
+            .when(Boolean(chips), el => el.child(chips))),
+      )
+      .when(Boolean(party), (el) => el.children(CELEBRATE_SPARKS.map(s =>
+        div().absolute().right(s.right).top(s.top).text_size(s.size).text_color(t[s.color] ?? t.accent)
+          .frames(s.glyphs, s.ms))));
   }
 
-  compact({ w }, t, fill) {
+  compact({ w }, t, fill, agent, c = null) {
     const emoji = EMOJI.exec(w.name)?.[0];
+    const context = c?.context !== null && c?.context !== undefined ? `${Math.round(c.context)}% context` : null;
+    const party = this.celebrations?.has(w.id);
+    const glow = t.done ?? t.accent;
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -627,11 +775,18 @@ export class SpaceList {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
-      .tooltip(w.name)
+      .tooltip([agent ? `${w.name} · ${agent.name ?? agent.key ?? "Agent"}` : w.name, context].filter(Boolean).join(" · "))
+      .when(Boolean(party), (el) => el.child(
+        div().absolute().inset(0).rounded(6).border(1).border_color(glow).loop("opacity", { from: 0.2, to: 0.9, period: 260 }),
+      ))
       // The same mark as the open list (the color dot a size up), so a folded space is still recognised.
-      .child(lettersOn() ? letterMark(w.name, fill, 18, 10.5)
+      .child(agent ? h_flex().size(20).rounded(5).border_1().border_color(fill).items_center().justify_center()
+        .child(agentIcon(agent, 14, t))
+        : lettersOn() ? letterMark(w.name, fill, 18, 10.5)
         : emoji ? div().text_size(14).child(emoji)
         : div().size(12).rounded(4).bg(fill).opacity(w.active ? 1 : 0.75))
+      .when(Boolean(party), (el) => el.child(div().absolute().right(0).top(-2).text_size(10)
+        .text_color(t.ansi3 ?? t.accent).frames(["✦", "✧", "·", "✧"], 160)))
       .child(div().absolute().right(2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 

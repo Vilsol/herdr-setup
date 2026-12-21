@@ -1,6 +1,8 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, setAgentOrder, window, layoutOptions } from "herdr";
+import { activeSubagents, activeSubagentCount } from "./subagents.js";
+import { cacheExpiries, cacheTone, contextPercents, contextSignature, contextTone, formatCacheTtl, isClaudeAgent } from "./cache.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -104,6 +106,12 @@ export class AgentList {
 
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
     if (persist) {
+      this.contextSig = contextSignature();
+      cx.timer.every(2000, cx => {
+        if (!window()?.visible) return;
+        const sig = contextSignature();
+        if (sig !== this.contextSig) { this.contextSig = sig; cx.notify(); }
+      });
       cx.timer.every(1200, cx => { if (window()?.visible) this.pollActivity(cx); });
       this.pollActivity(cx);
     }
@@ -238,7 +246,7 @@ export class AgentList {
     return `${a.status} ${time}`;
   }
 
-  row(t, a, { label, detail }, members, now, byPriority, folded, forced) {
+  row(t, a, { label, detail }, members, now, byPriority, folded, forced, subagents = 0, cacheExpires = null, contextPct = null) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
       saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
@@ -249,11 +257,20 @@ export class AgentList {
     const topic = detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
     const activity = a.status === "working" ? this.activity[a.address] : null;
     const subtitle = activity || this.statusLine(a, now);
+    const cacheText = cacheExpires ? formatCacheTtl(cacheExpires, now) : null;
+    const contextText = contextPct !== null ? `${Math.round(contextPct)}%` : null;
+    const contextTooltip = contextPct !== null ? `context window ${Math.round(contextPct)}% used` : null;
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
+    const subagentsLabel = subagents > 0 ? `${subagents} sub${subagents === 1 ? "" : "s"} running` : null;
+    const cacheTooltip = cacheExpires ? `prompt cache ${formatCacheTtl(cacheExpires, now)}` : null;
+    const subtitleColor = a.status === "blocked" ? t.blocked : t.dim;
+    const subBadge = subagents > 0 ? h_flex().h(18).px(5).flex_none().items_center().rounded(4)
+      .bg(t.working + "1f").text_color(t.working).text_size(10.5).font_medium()
+      .tooltip(subagentsLabel).child(`${subagents} sub${subagents === 1 ? "" : "s"}`) : null;
     return h_flex().id(`agent-${a.address}`).h(46).px(8).gap(7).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover)).cursor_pointer()
-      .tooltip([topic, this.statusLine(a, now), activity, machine].filter(Boolean).join(" · "))
+      .tooltip([topic, this.statusLine(a, now), subagentsLabel, contextTooltip, cacheTooltip, activity, machine].filter(Boolean).join(" · "))
       .on_hover((over, cx) => {
         if (over) this.hovered = a.address;
         else if (this.hovered === a.address) this.hovered = null;
@@ -264,8 +281,15 @@ export class AgentList {
         .when(members.length > 0 && !forced, icon => icon.on_click(toggle))))
       .child(h_flex().flex_1().min_w(0).items_center().gap(5)
         .child(v_flex().flex_1().min_w(0).gap(1)
-          .child(div().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(topic))
-          .child(div().min_w(0).truncate().text_size(11.5).text_color(a.status === "blocked" ? t.blocked : t.dim).child(subtitle))))
+          .child(h_flex().min_w(0).items_center().gap(6)
+            .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(topic))
+            .when(Boolean(subBadge), el => el.child(subBadge)))
+          .child(h_flex().min_w(0).items_center().gap(6)
+             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(subtitleColor).child(subtitle))
+            .when(Boolean(cacheText || contextText), el => el.child(h_flex().flex_none().gap(4).items_center().text_size(10.5)
+              .when(Boolean(cacheText), row => row.child(div().text_color(cacheTone(cacheExpires, t, now)).tooltip(cacheTooltip).child(cacheText)))
+              .when(Boolean(cacheText && contextText), row => row.child(div().text_color(t.dim).child("·")))
+              .when(Boolean(contextText), row => row.child(div().text_color(contextTone(contextPct, t)).tooltip(contextTooltip).child(contextText))))))))
       .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
       .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(2).flex_none().items_center()
         .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
@@ -301,6 +325,11 @@ export class AgentList {
 
   rows(t, rail) {
     const all = terminals();
+    const subagents = activeSubagents(all);
+    const caches = cacheExpiries(all);
+    const contexts = contextPercents(all);
+    const cacheFor = a => isClaudeAgent(a) ? caches.get(a.address) ?? null : null;
+    const contextFor = a => contexts.get(a.address) ?? null;
     if (this.persist) this.restorePins(all);
     const activeSpace = spaces().find(s => s.active)?.id;
     const list = agents().filter(agent => agent.space === activeSpace).map(agent => {
@@ -345,11 +374,19 @@ export class AgentList {
     const ordered = [...pinned, ...rest];
     setAgentOrder(ordered.map(({ agent }) => agent.address));
     // A fixed cell centered in the rail: the rail is wider where window buttons sit above it.
-    if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
-      .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
-      .tooltip(a.tab_name).on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(h_flex().flex_1().min_w(0).justify_end().child(appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
-      .child(mark(t, a.status, true))));
+    if (rail) return ordered.map(({ agent: a }, i) => {
+      const active = activeSubagentCount(a.address, subagents);
+      const cache = cacheFor(a);
+      const context = contextFor(a);
+      const tip = [a.tab_name, active > 0 ? `${active} sub${active === 1 ? "" : "s"} running` : null,
+        context !== null ? `${Math.round(context)}% context` : null, cache ? `${formatCacheTtl(cache)} cache` : null];
+      return h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
+        .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+        .tooltip(tip.filter(Boolean).join(" · "))
+        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .child(h_flex().flex_1().min_w(0).justify_end().child(appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
+        .child(mark(t, a.status, true)));
+    });
 
     const titles = labelsFor(ordered.map(({ agent }) => agent));
     const shown = focused()?.agent;
@@ -386,7 +423,7 @@ export class AgentList {
         const forced = kids.some(k => k.status === "blocked");
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
-        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
+        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced, activeSubagentCount(a.address, subagents), cacheFor(a), contextFor(a)),
           ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
       }) : [])];
     });

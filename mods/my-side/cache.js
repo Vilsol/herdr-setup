@@ -1,0 +1,67 @@
+import { terminals } from "herdr";
+
+export const CACHE_LABEL = "herdr.cache_expires";
+export const CONTEXT_LABEL = "herdr.context_pct";
+const CACHE_TTL_MS = 60 * 60 * 1000;
+
+export function isClaudeAgent(agent) {
+  if (!agent) return false;
+  const app = String(agent.app ?? "").toLowerCase();
+  const key = String(agent.program?.key ?? "").toLowerCase();
+  return app === "claude-code" || key === "claude-code" || key === "claude";
+}
+
+export function cacheExpiries(all = terminals()) {
+  const map = new Map();
+  for (const terminal of all) {
+    if (!terminal || terminal.state !== "live" || !terminal.status) continue;
+    const raw = terminal.labels?.[CACHE_LABEL];
+    const value = typeof raw === "string" || typeof raw === "number" ? Number(raw) : NaN;
+    if (Number.isFinite(value) && value > 0) map.set(terminal.address, value);
+  }
+  return map;
+}
+
+export function contextPercents(all = terminals()) {
+  const map = new Map();
+  for (const terminal of all) {
+    if (!terminal || terminal.state !== "live" || !terminal.status) continue;
+    const raw = terminal.labels?.[CONTEXT_LABEL];
+    const value = typeof raw === "string" || typeof raw === "number" ? Number(raw) : NaN;
+    if (Number.isFinite(value) && value >= 0) map.set(terminal.address, Math.max(0, Math.min(100, value)));
+  }
+  return map;
+}
+
+export function contextSignature(all = terminals()) {
+  let signature = "";
+  for (const terminal of all) signature += `${terminal?.address ?? ""}=${terminal?.labels?.[CONTEXT_LABEL] ?? ""};`;
+  return signature;
+}
+
+export function contextTone(pct, t) {
+  if (pct >= 85) return t.blocked;
+  if (pct >= 70) return t.working;
+  return t.dim;
+}
+
+export function formatCacheTtl(expiresAt, now = Date.now()) {
+  const remaining = expiresAt * 1000 - now;
+  if (remaining <= 0) return "expired";
+  const minutes = Math.floor(remaining / 60000);
+  if (minutes < 1) return "<1m";
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+}
+
+export function cacheTone(expiresAt, t, now = Date.now()) {
+  const remaining = expiresAt * 1000 - now;
+  if (remaining <= 0) return t.blocked;
+  if (remaining < 10 * 60000) return t.working;
+  if (remaining < 20 * 60000) return t.ansi11;
+  return t.dim;
+}
