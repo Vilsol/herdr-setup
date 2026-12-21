@@ -6,8 +6,9 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, terminals, nextCommand } from "herdr";
+import { focusNextWaiting } from "./inbox.js";
 import { activeSubagents, terminalSpace } from "./subagents.js";
-import { CACHE_LABEL, cacheExpiries, cacheTone, contextPercents, contextSignature, contextTone, formatCacheTtl, isClaudeAgent } from "./cache.js";
+import { CACHE_LABEL, cacheExpiries, cacheTone, contextPercents, contextSignature, contextTone, expiringRing, formatCacheTtl, isClaudeAgent, isExpiring } from "./cache.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -147,7 +148,7 @@ function agentCounts() {
   const agentsByAddress = new Map();
   const bucket = (space) => {
     let c = counts.get(space);
-    if (!c) counts.set(space, c = { blocked: 0, working: 0, done: 0, idle: 0, subagents: 0, agents: 0, cache: null, cacheExpired: 0, lastExpired: null, context: null });
+    if (!c) counts.set(space, c = { blocked: 0, working: 0, done: 0, idle: 0, subagents: 0, agents: 0, cache: null, cacheExpired: 0, lastExpired: null, expiring: false, context: null });
     return c;
   };
   const all = terminals();
@@ -164,6 +165,7 @@ function agentCounts() {
       if (expires !== undefined) {
         if (expires * 1000 > now) {
           if (c.cache === null || expires < c.cache) c.cache = expires;
+          if (isExpiring(a, expires, now)) c.expiring = true;
         } else {
           c.cacheExpired += 1;
           c.lastExpired = Math.max(c.lastExpired ?? expires, expires);
@@ -264,6 +266,7 @@ export class SpaceList {
       for (;;) {
         const command = await nextCommand();
         if (command === "celebrate" || command === "my-side.celebrate") this.celebrateActive(cx);
+        else if (command === "next-waiting" || command === "my-side.next-waiting") focusNextWaiting();
       }
     });
   }
@@ -714,6 +717,7 @@ export class SpaceList {
           .when(fromIndex < i, line => line.bottom(0))
           .when(fromIndex > i, line => line.top(0)),
       ))
+      .when(Boolean(c?.expiring), (el) => el.child(expiringRing(t, 7)))
       .when(Boolean(party), (el) => el.child(
         div().absolute().inset(0).rounded(7).border(1).border_color(glow).bg(glow + "18")
           .loop("opacity", { from: 0.2, to: 0.75, period: 280 }),
@@ -780,6 +784,7 @@ export class SpaceList {
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
       .tooltip([agent ? `${w.name} · ${agent.name ?? agent.key ?? "Agent"}` : w.name, context].filter(Boolean).join(" · "))
+      .when(Boolean(c?.expiring), (el) => el.child(expiringRing(t, 6)))
       .when(Boolean(party), (el) => el.child(
         div().absolute().inset(0).rounded(6).border(1).border_color(glow).loop("opacity", { from: 0.2, to: 0.9, period: 260 }),
       ))

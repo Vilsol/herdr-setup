@@ -9,6 +9,11 @@
       "title": "Celebrate",
       "command": "my-side.celebrate",
       "words": "confetti sparkle done pulse finish"
+    },
+    {
+      "title": "Go to next waiting agent",
+      "command": "my-side.next-waiting",
+      "words": "inbox attention blocked needs you done"
     }
   ]
 }

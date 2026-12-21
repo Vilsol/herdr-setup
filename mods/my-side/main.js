@@ -2,6 +2,7 @@ import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
 import { AgentList } from "./agents.js";
+import { inbox } from "./inbox.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
@@ -108,11 +109,13 @@ export default class SheetSide extends View {
       this.narrow = narrow;
       this.revealSpace();
     }
+    const waiting = inbox(t, narrow, title => this.heading(t, title));
     return v_flex().size_full().min_h(0).text_size(13)
       .on_window_mouse_move((e, cx) => {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
+      .when(Boolean(waiting), el => el.child(waiting))
       .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))

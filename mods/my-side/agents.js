@@ -2,7 +2,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, setAgentOrder, window, layoutOptions } from "herdr";
 import { activeSubagents, activeSubagentCount } from "./subagents.js";
-import { cacheExpiries, cacheTone, contextPercents, contextSignature, contextTone, formatCacheTtl, isClaudeAgent } from "./cache.js";
+import { cacheExpiries, cacheTone, contextPercents, contextSignature, contextTone, expiringRing, formatCacheTtl, isClaudeAgent, isExpiring } from "./cache.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -11,7 +11,7 @@ const sections = { blocked: "Needs you", done: "Done", working: "Working", idle:
 // Keep the same title rules as the shipped Agents list.
 const clean = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
 
-function labelsFor(list) {
+export function labelsFor(list) {
   const leads = new Map();
   for (const pane of panes()) {
     if (!pane.terminal) continue;
@@ -43,7 +43,9 @@ function labelsFor(list) {
   return labels;
 }
 
-function age(ms) {
+export const topicOf = (a, { label, detail }) => detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
+
+export function age(ms) {
   const minutes = Math.floor(ms / 60000);
   if (minutes < 1) return "<1m";
   if (minutes < 60) return `${minutes}m`;
@@ -63,7 +65,7 @@ function parseActivity(stdout) {
   return null;
 }
 
-function appIcon(program, size, t) {
+export function appIcon(program, size, t) {
   if (!program?.icon) return null;
   return program.tint
     ? svg(program.icon).size(size).flex_none().text_color(t.foreground)
@@ -254,7 +256,7 @@ export class AgentList {
     };
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
     const pic = appIcon(a.program, 15, t);
-    const topic = detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
+    const topic = topicOf(a, { label, detail });
     const activity = a.status === "working" ? this.activity[a.address] : null;
     const subtitle = activity || this.statusLine(a, now);
     const cacheText = cacheExpires ? formatCacheTtl(cacheExpires, now) : null;
@@ -267,8 +269,9 @@ export class AgentList {
     const subBadge = subagents > 0 ? h_flex().h(18).px(5).flex_none().items_center().rounded(4)
       .bg(t.working + "1f").text_color(t.working).text_size(10.5).font_medium()
       .tooltip(subagentsLabel).child(`${subagents} sub${subagents === 1 ? "" : "s"}`) : null;
-    return h_flex().id(`agent-${a.address}`).h(46).px(8).gap(7).rounded(7).flex_none().items_center()
+    return h_flex().relative().id(`agent-${a.address}`).h(46).px(8).gap(7).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
+      .when(isExpiring(a, cacheExpires, now), el => el.child(expiringRing(t, 7)))
       .hover(s => s.bg(t.hover)).cursor_pointer()
       .tooltip([topic, this.statusLine(a, now), subagentsLabel, contextTooltip, cacheTooltip, activity, machine].filter(Boolean).join(" · "))
       .on_hover((over, cx) => {
@@ -380,8 +383,9 @@ export class AgentList {
       const context = contextFor(a);
       const tip = [a.tab_name, active > 0 ? `${active} sub${active === 1 ? "" : "s"} running` : null,
         context !== null ? `${Math.round(context)}% context` : null, cache ? `${formatCacheTtl(cache)} cache` : null];
-      return h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
+      return h_flex().flex_none().justify_center().child(h_flex().relative().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
         .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+        .when(isExpiring(a, cache, now), el => el.child(expiringRing(t, 6)))
         .tooltip(tip.filter(Boolean).join(" · "))
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .child(h_flex().flex_1().min_w(0).justify_end().child(appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
