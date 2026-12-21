@@ -1,2 +1,6 @@
 mods/*/gpui-kit.d.ts
 mods/*/jsconfig.json
+mods/*/.cache/
+claude-usage/get-claude-usage
+__pycache__/
+*.pyc
