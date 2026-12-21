@@ -1,7 +1,5 @@
 {
   "id": "root",
-  "theme": "vilsol",
-  "font_size": 13,
   "cloned_from": {
     "name": "main",
     "version": "0.1.21"
@@ -229,6 +227,16 @@
           "window_drag": true
         },
         {
+          "id": "claude-usage-side",
+          "type": "block",
+          "content": {
+            "mod": "claude-usage"
+          },
+          "size": {
+            "px": 62
+          }
+        },
+        {
           "id": "sidebar-lists",
           "type": "column",
           "children": [
@@ -363,10 +371,7 @@
                           "id": "files",
                           "type": "block",
                           "content": {
-                            "mod": "files",
-                            "props": {
-                              "bare": true
-                            }
+                            "mod": "preview-plus"
                           }
                         },
                         {
@@ -377,6 +382,13 @@
                             "props": {
                               "bare": true
                             }
+                          }
+                        },
+                        {
+                          "id": "gopob",
+                          "type": "block",
+                          "content": {
+                            "mod": "gopob"
                           }
                         }
                       ],
@@ -434,6 +446,11 @@
     }
   ],
   "background": "chrome",
+  "theme": "vilsol",
+  "font": "Hack Nerd Font",
+  "font_size": 13,
+  "font_weight": 400,
+  "terminal_line_height": 1.2000000476837158,
   "terminal_padding": [
     6,
     18
@@ -443,5 +460,8 @@
     12,
     16
   ],
-  "preview": "mods/sheet-tabs/preview.svg"
+  "preview": "mods/sheet-tabs/preview.svg",
+  "link_handlers": [
+    "preview-link"
+  ]
 }
