@@ -147,7 +147,7 @@ function agentCounts() {
   const agentsByAddress = new Map();
   const bucket = (space) => {
     let c = counts.get(space);
-    if (!c) counts.set(space, c = { blocked: 0, working: 0, done: 0, idle: 0, subagents: 0, agents: 0, cache: null, cacheExpired: 0, context: null });
+    if (!c) counts.set(space, c = { blocked: 0, working: 0, done: 0, idle: 0, subagents: 0, agents: 0, cache: null, cacheExpired: 0, lastExpired: null, context: null });
     return c;
   };
   const all = terminals();
@@ -164,7 +164,10 @@ function agentCounts() {
       if (expires !== undefined) {
         if (expires * 1000 > now) {
           if (c.cache === null || expires < c.cache) c.cache = expires;
-        } else c.cacheExpired += 1;
+        } else {
+          c.cacheExpired += 1;
+          c.lastExpired = Math.max(c.lastExpired ?? expires, expires);
+        }
       }
     }
     const context = contexts.get(a.address);
@@ -187,8 +190,9 @@ function countChips(c, t, agent = null) {
   if (c.done > 0) chips.push([`${c.done} done`, t.done]);
   if (c.idle > 0) chips.push([`${c.idle} idle`, t.idle ?? t.dim]);
   const allExpired = c.cache === null && c.cacheExpired > 0 && c.cacheExpired === c.agents;
-  const cache = c.cache !== null ? formatCacheTtl(c.cache) : allExpired ? "expired" : null;
-  const cacheColor = c.cache !== null ? cacheTone(c.cache, t) : t.blocked;
+  const expires = c.cache ?? (allExpired ? c.lastExpired : null);
+  const cache = expires !== null ? formatCacheTtl(expires) : null;
+  const cacheColor = expires !== null ? cacheTone(expires, t) : null;
   const context = c.context !== null ? `${Math.round(c.context)}%` : null;
   const icon = agent ? div().flex_none().tooltip(`${agent.name ?? agent.key ?? "Agent"} · most used in this space`)
     .child(agentIcon(agent, 13, t)) : null;

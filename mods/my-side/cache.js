@@ -3,6 +3,10 @@ import { terminals } from "herdr";
 export const CACHE_LABEL = "herdr.cache_expires";
 export const CONTEXT_LABEL = "herdr.context_pct";
 const CACHE_TTL_MS = 60 * 60 * 1000;
+const GONE_MS = 24 * 60 * 60 * 1000;
+
+// No assistant message for a day: the expiry is the last message plus the TTL.
+const isGone = (expiresAt, now) => now - (expiresAt * 1000 - CACHE_TTL_MS) > GONE_MS;
 
 export function isClaudeAgent(agent) {
   if (!agent) return false;
@@ -47,7 +51,7 @@ export function contextTone(pct, t) {
 
 export function formatCacheTtl(expiresAt, now = Date.now()) {
   const remaining = expiresAt * 1000 - now;
-  if (remaining <= 0) return "expired";
+  if (remaining <= 0) return isGone(expiresAt, now) ? "gone" : "expired";
   const minutes = Math.floor(remaining / 60000);
   if (minutes < 1) return "<1m";
   if (minutes >= 60) {
@@ -60,7 +64,7 @@ export function formatCacheTtl(expiresAt, now = Date.now()) {
 
 export function cacheTone(expiresAt, t, now = Date.now()) {
   const remaining = expiresAt * 1000 - now;
-  if (remaining <= 0) return t.blocked;
+  if (remaining <= 0) return isGone(expiresAt, now) ? `${t.blocked}66` : t.blocked;
   if (remaining < 10 * 60000) return t.working;
   if (remaining < 20 * 60000) return t.ansi11;
   return t.dim;
