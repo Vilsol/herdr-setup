@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Run the hook and claude-usage tests"
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+python3 claude/hooks/test_hooks.py & hooks=$!
+mise -C claude-usage run test & go=$!
+status=0
+wait "$hooks" || status=1
+wait "$go" || status=1
+exit "$status"

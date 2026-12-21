@@ -28,33 +28,17 @@ My Herdr customizations, layered on top of the shipped `main` layout. Only files
 ## Install (symlink into Herdr's config home)
 
 ```sh
-mkdir -p ~/.config/herdr-app/layouts ~/.config/herdr-app/mods ~/.config/herdr-app/themes \
-  ~/.claude/hooks ~/.omp/agent/extensions ~/.local/bin
-ln -sf "$PWD/layouts/my-layout.json" ~/.config/herdr-app/layouts/my-layout.json
-ln -sfn "$PWD/mods/my-side" ~/.config/herdr-app/mods/my-side
-ln -sfn "$PWD/mods/claude-usage" ~/.config/herdr-app/mods/claude-usage
-ln -sfn "$PWD/mods/gopob" ~/.config/herdr-app/mods/gopob
-ln -sfn "$PWD/mods/preview-plus" ~/.config/herdr-app/mods/preview-plus
-ln -sfn "$PWD/mods/preview-link" ~/.config/herdr-app/mods/preview-link
-ln -sfn "$PWD/mods/my-tabs" ~/.config/herdr-app/mods/my-tabs
-ln -sfn "$PWD/mods/theme-editor" ~/.config/herdr-app/mods/theme-editor
-ln -sfn "$PWD/claude/hooks/herdr-subagents.py" ~/.claude/hooks/herdr-subagents.py
-ln -sfn "$PWD/claude/hooks/gopob-observer.py" ~/.claude/hooks/gopob-observer.py
-ln -sfn "$PWD/omp/extensions/herdr-subagents.js" ~/.omp/agent/extensions/herdr-subagents.js
-ln -sf "$PWD/themes/vilsol.json" ~/.config/herdr-app/themes/vilsol.json
-herdr-app check ~/.config/herdr-app/mods/my-side
-herdr-app check ~/.config/herdr-app/mods/claude-usage
-herdr-app check ~/.config/herdr-app/mods/gopob
-herdr-app check ~/.config/herdr-app/mods/preview-plus
-herdr-app check ~/.config/herdr-app/mods/preview-link
-herdr-app check ~/.config/herdr-app/mods/my-tabs
-herdr-app check ~/.config/herdr-app/mods/theme-editor
+mise run install   # link everything; rerun after editing to reload
+mise run check
+mise run test
 herdr-app do layout.switch --name my-layout
 ```
 
 Merge the hook entries from `claude/settings.hooks.json` into `~/.claude/settings.json` (adjust the interpreter path if `python3` is not on your shell PATH). Build the Claude usage backend with `cd claude-usage && mise run build`, then install `claude-usage/get-claude-usage` into a directory on Herdr's PATH such as `~/.local/bin`, or use `claude-usage.nix` with home-manager.
 
-Or copy the files instead of symlinking; editing them in this repo hot-reloads when symlinked.
+Run `mise trust claude-usage/mise.toml` once before the `test` and `build` tasks. `install` skips an existing copy that differs from the repo instead of overwriting it.
+
+Herdr does not watch symlink targets, so edits in this repo load only after `mise run install` or a restart.
 
 Settings used (all defaults except `sidebar_button`): Settings > Look for `my-layout` — `pane_gaps: off`, `sidebar_button: rail`, `space_marks: color`, `helpers: show`.
 

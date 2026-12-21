@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#MISE description="Link everything into Herdr, Claude and omp; rerun to reload edits"
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+failed=0
+
+# Herdr watches its own folders, not symlink targets: replacing the link is what reloads it.
+link() {
+  local src="$PWD/$1" dest="$2" stage
+  mkdir -p "$(dirname "$dest")"
+  if [[ -e $dest && ! -L $dest ]]; then
+    if ! diff -rq -x gpui-kit.d.ts -x jsconfig.json -x .cache "$src" "$dest"; then
+      echo "skipped $dest: it differs from the repo; move it away and rerun" >&2
+      failed=1
+      return
+    fi
+    rm -rf "$dest"
+  fi
+  # Staged outside the watched folder so Herdr never sees a second mod.
+  stage="$(dirname "$(dirname "$dest")")/.herdr-setup-link"
+  ln -sfn "$src" "$stage"
+  mv -fT "$stage" "$dest"
+  echo "linked $dest"
+}
+
+herdr="$HOME/.config/herdr-app"
+for mod in mods/*/mod.json; do
+  mod="$(dirname "$mod")"
+  link "$mod" "$herdr/$mod"
+done
+for file in layouts/*.json themes/*.json; do link "$file" "$herdr/$file"; done
+for hook in herdr-subagents gopob-observer; do
+  link "claude/hooks/$hook.py" "$HOME/.claude/hooks/$hook.py"
+done
+link omp/extensions/herdr-subagents.js "$HOME/.omp/agent/extensions/herdr-subagents.js"
+exit "$failed"

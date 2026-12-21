@@ -1,7 +1,7 @@
 # herdr-setup — agent notes
 
 Personal Herdr customizations layered on top of the shipped `main` layout.
-The files here are symlinked into `~/.config/herdr-app/` (and hooks/extension into `~/.claude/` and `~/.omp/`); edits hot-reload in the running app where supported.
+The files here are symlinked into `~/.config/herdr-app/` (and hooks/extension into `~/.claude/` and `~/.omp/`); Herdr does not watch symlink targets, so run `mise run install` after an edit to reload it.
 
 ## Layout
 
@@ -22,25 +22,9 @@ The files here are symlinked into `~/.config/herdr-app/` (and hooks/extension in
 ## Setup / verify
 
 ```sh
-ln -sf "$PWD/layouts/my-layout.json" ~/.config/herdr-app/layouts/my-layout.json
-ln -sfn "$PWD/mods/my-side" ~/.config/herdr-app/mods/my-side
-ln -sfn "$PWD/mods/claude-usage" ~/.config/herdr-app/mods/claude-usage
-ln -sfn "$PWD/mods/gopob" ~/.config/herdr-app/mods/gopob
-ln -sfn "$PWD/mods/preview-plus" ~/.config/herdr-app/mods/preview-plus
-ln -sfn "$PWD/mods/preview-link" ~/.config/herdr-app/mods/preview-link
-ln -sfn "$PWD/mods/my-tabs" ~/.config/herdr-app/mods/my-tabs
-ln -sfn "$PWD/mods/theme-editor" ~/.config/herdr-app/mods/theme-editor
-ln -sfn "$PWD/claude/hooks/herdr-subagents.py" ~/.claude/hooks/herdr-subagents.py
-ln -sfn "$PWD/claude/hooks/gopob-observer.py" ~/.claude/hooks/gopob-observer.py
-ln -sfn "$PWD/omp/extensions/herdr-subagents.js" ~/.omp/agent/extensions/herdr-subagents.js
-ln -sf "$PWD/themes/vilsol.json" ~/.config/herdr-app/themes/vilsol.json
-herdr-app check ~/.config/herdr-app/mods/my-side
-herdr-app check ~/.config/herdr-app/mods/claude-usage
-herdr-app check ~/.config/herdr-app/mods/gopob
-herdr-app check ~/.config/herdr-app/mods/preview-plus
-herdr-app check ~/.config/herdr-app/mods/preview-link
-herdr-app check ~/.config/herdr-app/mods/my-tabs
-herdr-app check ~/.config/herdr-app/mods/theme-editor
+mise run install   # link everything; rerun after editing to reload
+mise run check
+mise run test
 herdr-app do layout.switch --name my-layout
 herdr-app status
 ```
