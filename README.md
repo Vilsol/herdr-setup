@@ -16,7 +16,7 @@ My Herdr customizations, layered on top of the shipped `main` layout. Only files
 - `mods/theme-editor/` — "Theme colors" window: pick any theme color (swatches, hex field, RGB sliders). Edits save to `themes/<name>.json` (following symlinks) and apply live. Opens from the sidebar pencil button, the palette ("Theme colors"), or `herdr-app do mod.open --name theme-editor`.
 - `mods/claude-usage/` — Claude usage indicator above Spaces: reads `~/.claude/usage-cache.json` written by the DMS `get-claude-usage` plugin (no statusline hook), shows the available 5h/weekly limit with pace marker and reset countdown, and refreshes via `get-claude-usage` on click or when the cache is stale.
 - `mods/gopob/` — GoPoB right-sidebar panel: mirrors a Claude agent's active `mcp__gopob__*` session from `claude/hooks/gopob-observer.py` state files (`~/.local/state/herdr-gopob/<terminal>.json`), showing the build, stats, resists, points, recent edit deltas and live tool activity.
-- `mods/sheet-tabs/` — cloned shipped `sheet-tabs` with the dynamic **GoPoB** panel button: it appears for the focused agent when a GoPoB state exists, auto-opens on first use, and hides when focus moves to an agent without one.
+- `mods/my-tabs/` — cloned shipped `sheet-tabs` (renamed to avoid the read-only shipped folder) with the dynamic **GoPoB** panel button: it appears for the focused agent when a GoPoB state exists, auto-opens on first use, and hides when focus moves to an agent without one.
 - `mods/preview-plus/` — vendored copy of Preview Plus (see its `LICENSE` and `THIRD_PARTY.md`) with the fast virtualized Markdown renderer, scrollbar fixes and external-link handling used by `preview-link`.
 - `mods/preview-link/` — terminal file-link handler: Ctrl/Cmd-clicking a file path opens it in the Preview Plus right-sidebar panel.
 - `claude/hooks/` — Claude Code hooks: `herdr-subagents.py` (subagents, cache TTL, context %) and `gopob-observer.py` (GoPoB MCP build mirror).
@@ -36,7 +36,7 @@ ln -sfn "$PWD/mods/claude-usage" ~/.config/herdr-app/mods/claude-usage
 ln -sfn "$PWD/mods/gopob" ~/.config/herdr-app/mods/gopob
 ln -sfn "$PWD/mods/preview-plus" ~/.config/herdr-app/mods/preview-plus
 ln -sfn "$PWD/mods/preview-link" ~/.config/herdr-app/mods/preview-link
-ln -sfn "$PWD/mods/sheet-tabs" ~/.config/herdr-app/mods/sheet-tabs
+ln -sfn "$PWD/mods/my-tabs" ~/.config/herdr-app/mods/my-tabs
 ln -sfn "$PWD/mods/theme-editor" ~/.config/herdr-app/mods/theme-editor
 ln -sfn "$PWD/claude/hooks/herdr-subagents.py" ~/.claude/hooks/herdr-subagents.py
 ln -sfn "$PWD/claude/hooks/gopob-observer.py" ~/.claude/hooks/gopob-observer.py
@@ -47,7 +47,7 @@ herdr-app check ~/.config/herdr-app/mods/claude-usage
 herdr-app check ~/.config/herdr-app/mods/gopob
 herdr-app check ~/.config/herdr-app/mods/preview-plus
 herdr-app check ~/.config/herdr-app/mods/preview-link
-herdr-app check ~/.config/herdr-app/mods/sheet-tabs
+herdr-app check ~/.config/herdr-app/mods/my-tabs
 herdr-app check ~/.config/herdr-app/mods/theme-editor
 herdr-app do layout.switch --name my-layout
 ```
@@ -60,7 +60,7 @@ Settings used (all defaults except `sidebar_button`): Settings > Look for `my-la
 
 ## Shipped dependencies (replaced on every Herdr update — recheck after updates)
 
-- `layouts/my-layout.json` references shipped mods: `sheet-pane`, `changes`; `preview` uses `mods/sheet-tabs/preview.svg`. `mods/sheet-tabs/` is a repo-owned clone of the shipped module, updated by hand after Herdr updates. `mods/preview-plus/` is a vendored third-party mod, not shipped by Herdr.
+- `layouts/my-layout.json` references shipped mods: `sheet-pane`, `changes`; `preview` uses `mods/my-tabs/preview.svg`. `mods/my-tabs/` is a repo-owned clone of the shipped `sheet-tabs` module, updated by hand after Herdr updates. `mods/preview-plus/` is a vendored third-party mod, not shipped by Herdr.
 - `mods/my-side/` opens shipped overlays: `worktree`, `machine-add`.
 - `mods/my-side/` uses shipped assets: `mods/workspace-chrome/*.svg`, `frame/welcome/herdr.png`.
 - `mods/theme-editor/` edits `themes/<name>.json` via `writeTextFile` after resolving symlinks with `realpath`; depends on the `theme()`/`themes()` color names.

@@ -305,7 +305,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "sheet-tabs"
+            "mod": "my-tabs"
           },
           "size": {
             "px": 46
@@ -460,7 +460,7 @@
     12,
     16
   ],
-  "preview": "mods/sheet-tabs/preview.svg",
+  "preview": "mods/my-tabs/preview.svg",
   "link_handlers": [
     "preview-link"
   ]
