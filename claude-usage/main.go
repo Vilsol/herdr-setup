@@ -27,7 +27,7 @@ const (
 	// After a 429, skip the API until the backoff expires; polling through it keeps the limit active.
 	usageBackoffMin = 2 * time.Minute
 	usageBackoffMax = 30 * time.Minute
-	cacheVersion    = 3
+	cacheVersion    = 4
 	litellmURL      = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 )
 
@@ -46,6 +46,7 @@ type rec struct {
 	Out     int64
 	CR      int64
 	CW      int64
+	CW1h    int64 // part of CW written with the 1h TTL
 	Session string
 	Project string // set from the file at aggregation time, not cached
 	Key     string // "" = no identity, never deduplicated
@@ -67,6 +68,9 @@ type line struct {
 			Out *float64 `json:"output_tokens"`
 			CR  *float64 `json:"cache_read_input_tokens"`
 			CW  *float64 `json:"cache_creation_input_tokens"`
+			TTL struct {
+				CW1h *float64 `json:"ephemeral_1h_input_tokens"`
+			} `json:"cache_creation"`
 		} `json:"usage"`
 	} `json:"message"`
 }
@@ -115,6 +119,7 @@ func parseLine(b []byte) (rec, string, bool) {
 		Out:     num(l.Message.Usage.Out),
 		CR:      num(l.Message.Usage.CR),
 		CW:      num(l.Message.Usage.CW),
+		CW1h:    num(l.Message.Usage.TTL.CW1h),
 		Session: strOr(l.SessionID, "unknown"),
 	}
 	id, _ := l.Message.ID.(string)
@@ -371,6 +376,7 @@ func dedupe(files []fileRecs) []rec {
 				cur.Date, cur.Model, cur.Session, cur.Project = p.Date, p.Model, p.Session, p.Project
 			}
 			cur.In, cur.Out, cur.CR, cur.CW = max(p.In, r.In), max(p.Out, r.Out), max(p.CR, r.CR), max(p.CW, r.CW)
+			cur.CW1h = max(p.CW1h, r.CW1h)
 			*p = cur
 		}
 	}
@@ -390,6 +396,11 @@ type pricing struct {
 	Updated    string           `json:"updated"`
 	Models     map[string]price `json:"models"`
 	USDEURRate float64          `json:"usd_eur_rate,omitempty"`
+}
+
+// cacheWriteCost: CacheWrite is the 5m rate; 1h writes cost twice the input rate.
+func (p price) cacheWriteCost(r *rec) float64 {
+	return float64(r.CW-r.CW1h)*p.CacheWrite + float64(r.CW1h)*2*p.Input
 }
 
 var modelKeyRe = regexp.MustCompile(`^claude-[a-z]+-[0-9]+-[0-9]+$`)
@@ -569,7 +580,7 @@ func aggregate(recs []rec, d dates, pr *pricing) stats {
 		var bc [4]float64
 		p, priced := pr.price(fam)
 		if priced {
-			bc = [4]float64{float64(r.In) * p.Input, float64(r.Out) * p.Output, float64(r.CR) * p.CacheRead, float64(r.CW) * p.CacheWrite}
+			bc = [4]float64{float64(r.In) * p.Input, float64(r.Out) * p.Output, float64(r.CR) * p.CacheRead, p.cacheWriteCost(r)}
 		}
 		for pi, in := range [3]bool{r.Date == d.today, r.Date >= d.weekStart, r.Date >= d.monthStart} {
 			if !in {
@@ -586,7 +597,7 @@ func aggregate(recs []rec, d dates, pr *pricing) stats {
 			}
 		}
 		if priced {
-			c := float64(r.In)*p.Input + float64(r.Out)*p.Output + float64(r.CR)*p.CacheRead + float64(r.CW)*p.CacheWrite
+			c := bc[0] + bc[1] + bc[2] + bc[3]
 			if inWeek {
 				s.dailyCost[di] += c
 			}

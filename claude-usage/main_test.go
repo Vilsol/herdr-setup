@@ -124,3 +124,17 @@ func TestFetchUsageBacksOffOn429(t *testing.T) {
 		t.Fatalf("backoff not cleared on success: %+v", c)
 	}
 }
+
+func TestCacheWriteTTLPricing(t *testing.T) {
+	r, _, ok := parseLine([]byte(`{"type":"assistant","timestamp":"2026-01-07T12:00:00Z","message":{"model":"claude-opus-5-5","usage":{"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":200}}}}`))
+	if !ok || r.CW != 300 || r.CW1h != 200 || r.total() != 300 {
+		t.Fatalf("parsed %+v ok=%v", r, ok)
+	}
+	pr := &pricing{Models: map[string]price{"opus": {Input: 4, CacheWrite: 5}}}
+	day, _ := time.Parse("2006-01-02", r.Date)
+	s := aggregate([]rec{r}, calendar(day), pr)
+	const want = 100*5 + 200*8
+	if s.todayCost != want || s.periods[0].cost[3] != want {
+		t.Errorf("cost = %v / %v, want %v", s.todayCost, s.periods[0].cost[3], want)
+	}
+}

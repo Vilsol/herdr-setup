@@ -154,7 +154,8 @@ def context_window_size(model):
         except Exception:
             pass
     lower = (model or "").lower()
-    if "[1m]" in lower or "fable" in lower or "-5-" in lower:
+    version = re.search(r"claude-[a-z]+-(\d+)", lower)
+    if "[1m]" in lower or (version and int(version[1]) >= 5):
         return 1_000_000
     return 200_000
 

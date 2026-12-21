@@ -6,6 +6,7 @@ PostToolUseFailure) and session lifecycle events. The Herdr `gopob` mod reads
 ~/.local/state/herdr-gopob/<terminal>.json to render the right-sidebar panel.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -299,8 +300,19 @@ def main():
         return
     if not isinstance(payload, dict):
         return
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    # Parallel tool calls run this hook concurrently; hold the lock across load and save.
+    with open(os.path.join(STATE_DIR, ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        handle_event(payload, terminal)
+
+
+def handle_event(payload, terminal):
     event = payload.get("hook_event_name")
     path = state_path(terminal)
+    # Compaction restarts the session around the same build.
+    if event == "SessionStart" and payload.get("source") == "compact":
+        return
     if event in ("SessionStart", "SessionEnd"):
         try:
             if os.path.exists(path):
